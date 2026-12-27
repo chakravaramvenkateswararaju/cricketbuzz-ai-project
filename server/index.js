@@ -2,7 +2,7 @@ const express = require('express'), http = require('http'), path = require('path
 const bcrypt = require('bcryptjs'), jwt = require('jsonwebtoken');
 const {WebSocketServer,WebSocket}=require('ws');
 const {state,persist}=require('./store');
-const {id,newMatch,chooseAction,commentary,insight,publicMatch}=require('./cricket');
+const {id,newMatch,chooseAction,commentary,insight,publicMatch,analytics,leaderboard}=require('./cricket');
 const app=express(); const server=http.createServer(app); const wss=new WebSocketServer({server,path:'/ws'});
 const secret=process.env.JWT_SECRET||'dev-only-replace-with-real-secret';
 if(!process.env.JWT_SECRET) console.warn('WARNING: Set JWT_SECRET for production.');
@@ -24,6 +24,9 @@ app.post('/api/matches/:id/ball',authenticate,wrap((req,res)=>{const m=match(req
 app.get('/api/matches/:id/commentary',wrap((req,res)=>res.json(match(req).commentary)));
 app.post('/api/matches/:id/ai',authenticate,wrap((req,res)=>{const m=match(req);const question=String(req.body.question||'summary').slice(0,180);res.json({answer:insight(m,question),groundedIn:m.timeline.slice(-5).map(e=>e.id),model:'deterministic match analyst'});}));
 app.get('/api/matches/:id/timeline',authenticate,wrap((req,res)=>{const m=match(req);if(req.user.role!=='admin'&&m.hostId!==req.user.id)throw Error('Admin or host access required');res.json(m.timeline);}));
+app.get('/api/matches/:id/analytics',wrap((req,res)=>res.json(analytics(match(req)))));
+app.get('/api/leaderboard',wrap((req,res)=>res.json(leaderboard(state.matches).map(row=>({...row,name:state.users.find(u=>u.id===row.userId)?.name||'Player'})))));
+app.get('/api/history',wrap((req,res)=>res.json(state.matches.filter(m=>m.status==='finished').reverse().map(m=>({id:m.id,title:m.title,winner:m.winner,scores:m.scores,createdAt:m.createdAt})))));
 app.get('/api/health',(_req,res)=>res.json({ok:true}));
 wss.on('connection',(socket,req)=>{const url=new URL(req.url,'http://localhost');const m=state.matches.find(x=>x.id===url.searchParams.get('match'));if(!m){socket.close(1008,'Unknown match');return;}socket.matchId=m.id;socket.send(JSON.stringify({type:'match',match:publicMatch(m,state.users)}));});
 app.use((_req,res)=>res.status(404).json({error:'Route not found'}));

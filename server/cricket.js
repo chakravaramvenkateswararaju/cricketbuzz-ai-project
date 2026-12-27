@@ -72,4 +72,46 @@ function insight(m, question) {
   return `${m.teams[0]} ${a.runs}/${a.wickets} (${oversText(a.balls)} ov); ${m.teams[1]} ${b.runs}/${b.wickets} (${oversText(b.balls)} ov). ${prediction(m).text}`;
 }
 function publicMatch(m, users) {return {...m, players:m.players.map(id=>({id,name:users.find(u=>u.id===id)?.name||'Player'})), scores:standings(m), prediction:prediction(m), timeline:m.timeline.slice(-40), commentary:m.commentary.slice(-40)};}
-module.exports={id,newMatch,chooseAction,commentary,prediction,insight,publicMatch};
+
+function analytics(m) {
+  const runRate = s => s.balls ? +(s.runs * 6 / s.balls).toFixed(2) : 0;
+  const oversText = balls => `${Math.floor(balls/6)}.${balls % 6}`;
+  const innings = m.scores.map((s,i) => ({
+    team: m.teams[i], runs:s.runs, wickets:s.wickets, balls:s.balls,
+    overs:oversText(s.balls), runRate:runRate(s),
+    boundaries:m.timeline.filter(e=>e.innings===i+1 && (e.action==='4'||e.action==='6')).length,
+    fours:m.timeline.filter(e=>e.innings===i+1 && e.action==='4').length,
+    sixes:m.timeline.filter(e=>e.innings===i+1 && e.action==='6').length,
+    dotBalls:m.timeline.filter(e=>e.innings===i+1 && e.action==='0').length
+  }));
+  const target=m.innings===1 || m.status==='finished' ? m.scores[0].runs+1 : null;
+  const remaining=Math.max(0,m.overs*6-m.scores[1].balls);
+  const needed=target===null ? null : Math.max(0,target-m.scores[1].runs);
+  const requiredRate=target===null || remaining===0 ? null : +(needed*6/remaining).toFixed(2);
+  const points=[]; const running=[0,0]; const balls=[0,0];
+  for(const e of m.timeline){
+    const i=e.innings-1;
+    if(i<0||i>1) continue;
+    running[i]+=e.runs;
+    if(!e.extra)balls[i]++;
+    points.push({innings:e.innings,ball:balls[i],runs:running[i],over:oversText(balls[i])});
+  }
+  return {innings,target,remaining,needed,requiredRate,points};
+}
+function leaderboard(matches) {
+  const byUser=new Map();
+  for(const m of matches){
+    if(m.status!=='finished'||m.players.length!==2)continue;
+    m.players.forEach((id,i)=>{
+      const row=byUser.get(id)||{userId:id,matches:0,wins:0,losses:0,ties:0,teamRuns:0};
+      row.matches++;row.teamRuns+=m.scores[i].runs;
+      if(m.winner==='Tie')row.ties++;
+      else if(m.winner===m.teams[i])row.wins++;
+      else row.losses++;
+      byUser.set(id,row);
+    });
+  }
+  return [...byUser.values()].sort((a,b)=>b.wins-a.wins||b.teamRuns-a.teamRuns).slice(0,20);
+}
+
+module.exports={id,newMatch,chooseAction,commentary,prediction,insight,publicMatch,analytics,leaderboard};
